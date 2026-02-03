@@ -184,6 +184,18 @@ The `terraform destroy` command terminates resources managed by your Terraform p
 
 As with `terraform apply`, Terraform determines the order in which resources must be destroyed. GCP will not destroy a VPC network if there are other resources still in it, so Terraform waits until the instance is destroyed first. When performing operations, Terraform creates a dependency graph to determine the correct order of operations. In more complicated cases with multiple resources, Terraform will perform operations in parallel when it's safe to do so.
 
+## Dry run
+
+In short, terraform plan is your "dry run" or preview. It tells you exactly what Terraform would do to your infrastructure if you ran the apply command, without actually changing anything.
+
+Think of it as a pre-flight checklist for your cloud environment.
+
+What it does step-by-step:
+1. **Refresh** State: It talks to your cloud provider (AWS, Azure, etc.) to see what is actually out there right now.
+2. **Compare**: It compares that "real world" state against your code (.tf files).
+3. **Propose**: It generates a list of actions to make the real world match your code.
+4. **Validate**: It checks for syntax errors or logic issues (like a missing variable) that would cause an actual deployment to fail.
+
 
 ## Variables
 
