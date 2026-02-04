@@ -265,3 +265,219 @@ This defines an output variable named "ip". The name of the variable must confor
 Multiple `output` blocks can be defined to specify multiple output variable.
 
 After deploying, you can use `terraform output` to query the output variables.
+
+
+## Modules
+
+A Terraform module is a set of Terraform configuration files in a single directory. Even a simple configuration consisting of a single directory with one or more `.tf` files is a module. When you run Terraform commands directly from such a directory, it is considered the root module. So in this sense, every Terraform configuration is part of a module. You may have a simple set of Terraform configuration files such as:
+
+```bash
+.
+├── LICENSE
+├── README.md
+├── main.tf
+├── variables.tf
+├── outputs.tf
+```
+
+In this case, when you run terraform commands from within the directory, the contents of that directory are considered the root module.
+
+### Calling modules
+
+Terraform commands will only directly use the configuration files in one directory, which is usually the current working directory. However, your configuration can use module blocks to call modules in other directories. When Terraform encounters a module block, it loads and processes that module's configuration files.
+
+A module that is called by another configuration is sometimes referred to as a "child module" of that configuration.
+
+### Local and remote modules
+
+Modules can either be loaded from the local filesystem, or a remote source. Terraform supports a variety of remote sources, including the Terraform Registry, most version control systems, HTTP URLs, and HCP Terraform or Terraform Enterprise private module registries.
+
+### Use a module
+
+To use a Terraform module you must set two arguments: `source` and `version`:
+
+1. The `source` argument is required when you use a Terraform module. It tells Terraform where to search the module: the Terraform Registry, a URL or a local module. 
+2. The `version` argument is not required, but we highly recommend you include it when using a Terraform module. For supported sources, this argument specifies the module version Terraform will load. Without the version argument, Terraform will load the latest version of the module.
+
+Terraform treats other arguments in the module blocks as input variables for the module.
+
+
+Using the following Terraform configuration:
+
+```bash
+.
+├── main.tf
+├── variables.tf
+├── outputs.tf
+|-- terraform.tf
+```
+
+The `terraform.tf` file defines the terraform block, which Terraform uses to configures itself. This block specifies this Terraform configuration must use the `aws` provider that is within the `v4.49.0` minor release. It also requires that you use a Terraform version greater than `v1.1.0.`:
+
+```tf
+terraform {
+  /* Uncomment this block to use HCP Terraform for this tutorial
+  cloud {
+    organization = "organization-name"
+    workspaces {
+      name = "learn-terraform-module-use"
+    }
+  }
+  */
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 4.49.0"
+    }
+  }
+  required_version = ">= 1.1.0"
+}
+```
+The `main.tf` file contains the resource configuration:
+
+```tf
+
+provider "aws" {
+  region = "us-west-2"
+
+  default_tags {
+    tags = {
+      hashicorp-learn = "module-use"
+    }
+  }
+}
+
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "3.18.1"
+
+  name = var.vpc_name
+  cidr = var.vpc_cidr
+
+  azs             = var.vpc_azs
+  private_subnets = var.vpc_private_subnets
+  public_subnets  = var.vpc_public_subnets
+
+  enable_nat_gateway = var.vpc_enable_nat_gateway
+
+  tags = var.vpc_tags
+}
+
+module "ec2_instances" {
+  source  = "terraform-aws-modules/ec2-instance/aws"
+  version = "4.3.0"
+
+  count = 2
+  name  = "my-ec2-cluster-${count.index}"
+
+  ami                    = "ami-0c5204531f799e0c6"
+  instance_type          = "t3.micro"
+  vpc_security_group_ids = [module.vpc.default_security_group_id]
+  subnet_id              = module.vpc.public_subnets[0]
+
+  tags = {
+    Terraform   = "true"
+    Environment = "dev"
+  }
+}
+
+```
+
+This configuration includes three blocks:
+
+1. The `provider "aws"` block configures the AWS provider. Depending on the authentication method you use, you may need to include additional arguments in the provider block.
+
+2. The `module "vpc"` block configures a Virtual Private Cloud (VPC) module, which provisions networking resources such as a VPC, subnets, and internet and NAT gateways based on the arguments provided.
+
+3. The `module "ec2_instances"` block defines two EC2 instances provisioned within the VPC created by the module.
+
+When you apply a configuration containing modules, usually more than one resource is created.
+
+### Set values for module input variables
+
+Modules can contain both required and optional arguments. You must specify all required arguments to use the module. Most module arguments correspond to the module's input variables. Optional inputs will use the module's default values if not explicitly defined.
+
+
+### Root input variables
+
+Using input variables with modules is similar to using variables in any Terraform configuration. A common pattern is to identify which module arguments you may want to change in the future, and create matching variables in your configuration's `variables.tf` file with sensible default values. You can pass the variables to the module block as arguments.
+
+Example of `variables.tf`:
+```tf
+variable "vpc_name" {
+  description = "Name of VPC"
+  type        = string
+  default     = "example-vpc"
+}
+
+variable "vpc_cidr" {
+  description = "CIDR block for VPC"
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+variable "vpc_azs" {
+  description = "Availability zones for VPC"
+  type        = list(string)
+  default     = ["us-west-2a", "us-west-2b", "us-west-2c"]
+}
+
+variable "vpc_private_subnets" {
+  description = "Private subnets for VPC"
+  type        = list(string)
+  default     = ["10.0.1.0/24", "10.0.2.0/24"]
+}
+
+variable "vpc_public_subnets" {
+  description = "Public subnets for VPC"
+  type        = list(string)
+  default     = ["10.0.101.0/24", "10.0.102.0/24"]
+}
+
+variable "vpc_enable_nat_gateway" {
+  description = "Enable NAT gateway for VPC"
+  type        = bool
+  default     = true
+}
+
+variable "vpc_tags" {
+  description = "Tags to apply to resources created by VPC module"
+  type        = map(string)
+  default = {
+    Terraform   = "true"
+    Environment = "dev"
+  }
+}
+```
+
+### Root output values
+Modules also have output values. You can reference them with the `module.MODULE_NAME.OUTPUT_NAME` naming convention. In the Terraform Registry for the module, click on the Outputs tab to find all outputs for the module.
+
+You can reference module outputs in other parts of your configuration. Terraform will not display module outputs by default. You must create a corresponding output in your root module and set it to the module's output.
+
+Example of `outputs.tf`:
+```tf
+output "vpc_public_subnets" {
+  description = "IDs of the VPC's public subnets"
+  value       = module.vpc.public_subnets
+}
+
+output "ec2_instance_public_ips" {
+  description = "Public IP addresses of EC2 instances"
+  value       = module.ec2_instances[*].public_ip
+}
+```
+
+### How modules work
+
+When using a new module for the first time, you must run either `terraform init` or `terraform get` to install the module. When you run these commands, Terraform will install any new modules in the` .terraform/modules` directory within your configuration's working directory. For local modules, Terraform will create a symlink to the module's directory. Because of this, any changes to local modules will be effective immediately, without having to reinitialize or re-run `terraform get`.
+
+After following this tutorial, your .`terraform/modules` directory will look like the following.
+
+```bash
+.terraform/modules/
+├── ec2_instances
+├── modules.json
+└── vpc
+```
